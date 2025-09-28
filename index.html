@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Duck Jump — Trò chơi con vịt</title>
+  <style>
+    :root{
+      --bg:#0f1724;
+      --panel:#0b1220cc;
+      --accent:#ffd166;
+      --duck-body:#ffd166; /* default duck color */
+      --duck-beak:#ff9f1c;
+      --iron:#7a7f86;
+      --ui:#e6eef8;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:Inter,Segoe UI,Roboto,system-ui,Arial;background:linear-gradient(180deg,var(--bg),#071028);color:var(--ui)}
+
+    .wrap{max-width:980px;margin:28px auto;padding:18px;background:linear-gradient(180deg,rgba(255,255,255,0.03),transparent);border-radius:14px;box-shadow:0 8px 40px rgba(2,6,23,0.6)}
+    header{display:flex;align-items:center;gap:12px}
+    h1{margin:0;font-size:20px}
+    .controls{display:flex;gap:12px;margin-top:12px;flex-wrap:wrap}
+    .panel{background:var(--panel);padding:12px;border-radius:10px;min-width:180px}
+    label{display:block;font-size:13px;margin-bottom:6px;color:rgba(230,238,248,0.9)}
+    .skins{display:flex;gap:8px}
+    .skin-btn{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:6px;border-radius:8px;width:64px;height:64px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+    .skin-btn.selected{outline:2px solid rgba(255,255,255,0.08);box-shadow:0 6px 18px rgba(0,0,0,0.5)}
+    input[type=color]{width:40px;height:32px;border:0;padding:0;background:#fff;border-radius:6px}
+
+    /* game area */
+    .game-area{margin-top:18px;background:linear-gradient(180deg,#09202b,#06202a);height:420px;border-radius:12px;position:relative;overflow:hidden;border:1px solid rgba(255,255,255,0.03)}
+    canvas{display:block;width:100%;height:100%}
+    .hud{position:absolute;left:14px;top:14px;background:linear-gradient(90deg,rgba(255,255,255,0.03),transparent);padding:8px 10px;border-radius:8px;font-weight:600}
+    .hud .score{font-size:18px}
+    .hud .best{font-size:12px;opacity:0.75}
+
+    .controls-row{display:flex;gap:12px;align-items:center}
+    button{background:var(--accent);color:#072033;border:0;padding:8px 12px;border-radius:8px;font-weight:700;cursor:pointer}
+    button.secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--ui)}
+    footer{font-size:13px;margin-top:14px;color:rgba(230,238,248,0.8)}
+
+    /* small responsive */
+    @media (max-width:640px){.controls{flex-direction:column}.skins{flex-wrap:wrap}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Duck Jump — Vịt nhảy qua các ô sắt</h1>
+      <div style="margin-left:auto;color:rgba(230,238,248,0.8)">Nhấn SPACE / chạm để nhảy</div>
+    </header>
+
+    <div class="controls">
+      <div class="panel">
+        <label>Chọn skin vịt</label>
+        <div class="skins" id="skins"></div>
+      </div>
+
+      <div class="panel">
+        <label>Tùy chỉnh màu thân</label>
+        <div style="display:flex;align-items:center;gap:8px">
+          <input type="color" id="colorBody" value="#ffd166" title="Màu thân vịt">
+          <label style="font-size:13px">Màu mỏ</label>
+          <input type="color" id="colorBeak" value="#ff9f1c" title="Màu mỏ">
+        </div>
+      </div>
+
+      <div class="panel">
+        <label>Điều khiển</label>
+        <div class="controls-row">
+          <button id="startBtn">Bắt đầu</button>
+          <button id="mutBtn" class="secondary">Âm thanh: Bật</button>
+        </div>
+      </div>
+
+      <div class="panel" style="flex:1">
+        <label>Ghi chú</label>
+        <div style="font-size:13px;opacity:0.9">Mục tiêu: né các ô sắt (hàng/thành) — mỗi ô vượt qua được cộng điểm. Thích nghi trên điện thoại: chạm để nhảy.</div>
+      </div>
+    </div>
+
+    <div class="game-area" id="gameArea">
+      <div class="hud" id="hud"><div class="score">Score: <span id="score">0</span></div><div class="best">Best: <span id="best">0</span></div></div>
+      <canvas id="gameCanvas" width="960" height="540"></canvas>
+    </div>
+
+    <footer>Skin được vẽ bằng SVG nội bộ — bạn có thể thay màu bằng bộ chọn ở trên.</footer>
+  </div>
+
+  <script>
+    /***** SKINS (SVG templates as functions returning markup) *****/
+    const SKINS = [
+      {id:'classic', name:'Cổ điển', draw: classicDuck},
+      {id:'punk', name:'Punk', draw: punkDuck},
+      {id:'pilot', name:'Phi công', draw: pilotDuck}
+    ];
+
+    // Build skin buttons
+    const skinsEl = document.getElementById('skins');
+    let currentSkin = 'classic';
+
+    SKINS.forEach(s => {
+      const btn = document.createElement('button');
+      btn.className = 'skin-btn';
+      btn.dataset.id = s.id;
+      btn.title = s.name;
+      btn.innerHTML = s.draw({preview:true});
+      btn.addEventListener('click', ()=>{
+        document.querySelectorAll('.skin-btn').forEach(x=>x.classList.remove('selected'));
+        btn.classList.add('selected');
+        currentSkin = s.id;
+        updateDuckImage();
+        renderAllSkinPreviews();
+      });
+      skinsEl.appendChild(btn);
+      if(s.id===currentSkin) btn.classList.add('selected');
+    });
+
+    // color pickers
+    const bodyPicker = document.getElementById('colorBody');
+    const beakPicker = document.getElementById('colorBeak');
+
+    // Canvas and game variables
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    let W, H, scale;
+    let running = false;
+    let score = 0, best = getBest();
+    document.getElementById('best').textContent = best;
+
+    // duck state
+    const duck = {x:120,y:0,w:72,h:56,vy:0,onGround:true};
+
+    // obstacles: vertical iron bars grouped to create a gap to jump over
+    let obstacles = [];
+    let spawnTimer = 0;
+    const gravity = 1800; // px/sec^2
+    const jumpVel = -680;
+    let lastTime = 0;
+    let muted = false;
+
+    // audio (small beeps using WebAudio)
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const audioCtx = AudioCtx ? new AudioCtx() : null;
+
+    function beep(freq, t=0.06){
+      if(!audioCtx || muted) return;
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.connect(g); g.connect(audioCtx.destination);
+      o.type='sine'; o.frequency.value=freq;
+      g.gain.value=0.0001; g.gain.linearRampToValueAtTime(0.08,audioCtx.currentTime+0.01);
+      o.start();
+      g.gain.exponentialRampToValueAtTime(0.0001,audioCtx.currentTime+t);
+      o.stop(audioCtx.currentTime+t+0.02);
+    }
+
+    function getBest(){return Number(localStorage.getItem('duck_best')||0)}
+    function setBest(v){localStorage.setItem('duck_best', String(v))}
+
+    // responsive sizing
+    function resize(){
+      const rect = canvas.getBoundingClientRect();
+      scale = rect.width / 960;
+      W = rect.width; H = rect.height;
+      canvas.width = Math.floor(rect.width);
+      canvas.height = Math.floor(rect.height);
+      // adjust duck baseline
+      duck.y = H - 120;
+    }
+    window.addEventListener('resize', resize);
+
+    // init
+    resize();
+
+    // --- Image caching for duck ---
+    let duckImg = null;
+    let duckImgReady = false;
+
+    function updateDuckImage(){
+      // create base64 svg and load into one Image once, reuse every frame
+      const skinObj = SKINS.find(s=>s.id===currentSkin);
+      const svg = skinObj.draw({body: bodyPicker.value, beak: beakPicker.value, preview:false});
+      const svg64 = btoa(unescape(encodeURIComponent(svg)));
+      const src = 'data:image/svg+xml;base64,' + svg64;
+      duckImgReady = false;
+      duckImg = new Image();
+      duckImg.onload = ()=>{ duckImgReady = true; render(); };
+      duckImg.src = src;
+    }
+
+    function startGame(){
+      obstacles = [];
+      score = 0; document.getElementById('score').textContent = score;
+      spawnTimer = 0; lastTime = performance.now(); running=true;
+      duck.y = H - 120; duck.vy=0; duck.onGround=true;
+      requestAnimationFrame(loop);
+      beep(880,0.07);
+    }
+
+    function endGame(){
+      running=false; beep(180,0.2);
+      if(score>best){best=score; setBest(best); document.getElementById('best').textContent = best}
+    }
+
+    // game loop
+    function loop(ts){
+      if(!running) return;
+      const dt = Math.min(0.05,(ts-lastTime)/1000); lastTime = ts;
+      update(dt); render();
+      requestAnimationFrame(loop);
+    }
+
+    function update(dt){
+      // duck physics
+      duck.vy += gravity * dt;
+      duck.y += duck.vy * dt;
+      const groundY = H - 120;
+      if(duck.y >= groundY){duck.y = groundY; duck.vy = 0; duck.onGround = true}
+      else duck.onGround=false;
+
+      // spawn obstacles
+      spawnTimer -= dt;
+      if(spawnTimer <= 0){
+        spawnTimer = 1.1 + Math.random()*0.7; // interval
+        spawnObstacle();
+      }
+
+      // update obstacles
+      const speed = 260 + Math.min(200, Math.floor(score/4)*6); // increase speed with score
+      for(let i=obstacles.length-1;i>=0;i--){
+        obstacles[i].x -= speed * dt;
+        // passed
+        if(!obstacles[i].passed && obstacles[i].x + obstacles[i].w < duck.x){obstacles[i].passed = true; score++; document.getElementById('score').textContent = score; beep(600,0.04)}
+        // remove offscreen
+        if(obstacles[i].x + obstacles[i].w < -50) obstacles.splice(i,1);
+      }
+
+      // collision
+      for(const ob of obstacles){
+        if(hitTest(duck,ob)) { endGame(); break; }
+      }
+    }
+
+    function spawnObstacle(){
+      const type = Math.random() < 0.55 ? 'gate' : 'bar';
+      if(type==='bar'){
+        obstacles.push({type:'bar', x: W + 40, y: H - 120 - 28, w: 42, h: 28, passed:false});
+      } else {
+        const gapHeight = 160 + Math.random()*40;
+        const gapY = 90 + Math.random()*(H - 120 - 160 - 90);
+        obstacles.push({type:'gate', x:W+40, y:0, w:40, h:H, gapY, gapH:gapHeight, passed:false});
+      }
+    }
+
+    function hitTest(duck, ob){
+      // simple AABB checks against obstacle shapes (for gate, check top and bottom parts)
+      const d = {x: duck.x - 8, y: duck.y - duck.h + 10, w: duck.w*0.8, h: (duck.h-4)};
+      if(ob.type==='bar'){
+        return rectIntersect(d, {x:ob.x, y:ob.y, w:ob.w, h:ob.h});
+      } else {
+        // gate collision: collide with top rect or bottom rect
+        const top = {x:ob.x, y:0, w:ob.w, h: ob.gapY};
+        const bot = {x:ob.x, y: ob.gapY + ob.gapH, w:ob.w, h: H - (ob.gapY + ob.gapH)};
+        return rectIntersect(d, top) || rectIntersect(d, bot);
+      }
+    }
+    function rectIntersect(a,b){ return !(a.x > b.x + b.w || a.x + a.w < b.x || a.y > b.y + b.h || a.y + a.h < b.y); }
+
+    function render(){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      // background grid
+      drawBackground();
+      // ground
+      ctx.fillStyle = '#062e3b';
+      ctx.fillRect(0, H-120, W, 120);
+
+      // obstacles
+      for(const ob of obstacles) drawObstacle(ob);
+
+      // duck
+      drawDuck(ctx, duck.x, duck.y);
+    }
+
+    function drawBackground(){
+      const g = ctx.createLinearGradient(0,0,0,H);
+      g.addColorStop(0,'#05212a'); g.addColorStop(1,'#04202a');
+      ctx.fillStyle = g; ctx.fillRect(0,0,W-0,H-120);
+      // subtle stars / specs
+      ctx.globalAlpha = 0.06;
+      for(let i=0;i<40;i++){ctx.fillRect((i*37)%W, (i*53)% (H-120), 1.6,1.6)}
+      ctx.globalAlpha = 1;
+    }
+
+    function drawObstacle(ob){
+      ctx.save();
+      if(ob.type==='bar'){
+        ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--iron') || '#8b8f95';
+        roundRect(ctx, ob.x, ob.y, ob.w, ob.h, 6, true, false);
+        ctx.fillStyle = 'rgba(0,0,0,0.08)';
+        for(let i=0;i<3;i++) ctx.fillRect(ob.x+6+i*12, ob.y+6,4,4);
+      } else if(ob.type==='gate'){
+        const gapY = ob.gapY; const gapH = ob.gapH;
+        ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--iron') || '#7a7f86';
+        roundRect(ctx, ob.x, 0, ob.w, gapY, 4, true, false);
+        roundRect(ctx, ob.x, gapY+gapH, ob.w, H - (gapY+gapH), 4, true, false);
+      }
+      ctx.restore();
+    }
+
+    function roundRect(ctx,x,y,w,h,r,fill,stroke){
+      if(typeof r==='undefined') r=5; if(typeof r==='number') r=[r,r,r,r];
+      ctx.beginPath(); ctx.moveTo(x+r[0],y);
+      ctx.lineTo(x+w-r[1],y); ctx.quadraticCurveTo(x+w,y,x+w,y+r[1]);
+      ctx.lineTo(x+w,y+h-r[2]); ctx.quadraticCurveTo(x+w,y+h,x+w-r[2],y+h);
+      ctx.lineTo(x+r[3],y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r[3]);
+      ctx.lineTo(x,y+r[0]); ctx.quadraticCurveTo(x,y,x+r[0],y);
+      ctx.closePath(); if(fill) ctx.fill(); if(stroke) ctx.stroke();
+    }
+
+    // duck rendering: use cached Image
+    function drawDuck(ctx, cx, cy){
+      if(!duckImgReady) return; // image chưa sẵn
+      // draw centered
+      ctx.drawImage(duckImg, cx - duck.w*0.5, cy - duck.h, duck.w, duck.h);
+    }
+
+    // preview rendering for skin buttons (re-render all previews with current colors)
+    function renderAllSkinPreviews(){
+      document.querySelectorAll('.skin-btn').forEach(btn=>{
+        const id = btn.dataset.id;
+        const skin = SKINS.find(s=>s.id===id);
+        btn.innerHTML = skin.draw({preview:true, body: bodyPicker.value, beak: beakPicker.value});
+        if(id===currentSkin) btn.classList.add('selected'); else btn.classList.remove('selected');
+      });
+    }
+
+    // Skin SVG definitions
+    function classicDuck(opts={}){
+      const body = opts.body||'var(--duck-body)';
+      const beak = opts.beak||'var(--duck-beak)';
+      const scale = opts.preview?0.44:1;
+      return `<?xml version="1.0" encoding="UTF-8"?><svg width="140" height="110" viewBox="0 0 140 110" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"><g transform="scale(${scale})"><ellipse cx="56" cy="64" rx="36" ry="26" fill="${body}" /><circle cx="34" cy="50" r="16" fill="${body}" /><path d="M66 56c12 0 24 6 30 14s10 14 10 14h-40c0 0-2-12 0-28z" fill="${body}" opacity="0.95"/><path d="M42 52c8 0 10-6 2-10-6-3-14-1-18 6 0 0 10 4 16 4z" fill="#fff"/><circle cx="44" cy="46" r="4" fill="#000"/><path d="M74 64c6 0 12 4 16 8 4 4 6 8 6 12h-22" fill="${beak}" /></g></svg>`;
+    }
+
+    function punkDuck(opts={}){
+      const body = opts.body||'var(--duck-body)';
+      const beak = opts.beak||'var(--duck-beak)';
+      const scale = opts.preview?0.44:1;
+      return `<?xml version="1.0" encoding="UTF-8"?><svg width="160" height="110" viewBox="0 0 160 110" xmlns="http://www.w3.org/2000/svg"><g transform="scale(${scale})"><ellipse cx="70" cy="64" rx="40" ry="28" fill="${body}" /><circle cx="46" cy="48" r="18" fill="${body}" /><path d="M54 34c10-10 26-10 36 0" stroke="#111" stroke-width="4" fill="none"/><circle cx="52" cy="46" r="5" fill="#000"/><path d="M86 64c8 0 18 6 24 12 6 6 8 10 8 14h-28" fill="${beak}" /><rect x="32" y="20" width="26" height="8" rx="2" fill="#222" transform="rotate(-18 45 24)"/></g></svg>`;
+    }
+
+    function pilotDuck(opts={}){
+      const body = opts.body||'var(--duck-body)';
+      const beak = opts.beak||'var(--duck-beak)';
+      const scale = opts.preview?0.44:1;
+      return `<?xml version="1.0" encoding="UTF-8"?><svg width="160" height="110" viewBox="0 0 160 110" xmlns="http://www.w3.org/2000/svg"><g transform="scale(${scale})"><ellipse cx="74" cy="64" rx="40" ry="28" fill="${body}" /><circle cx="50" cy="48" r="18" fill="${body}" /><path d="M50 40a22 22 0 0 1 40 0" fill="#0b74ff" opacity="0.14" /><circle cx="52" cy="46" r="5" fill="#000"/><path d="M88 64c8 0 18 6 22 12 4 6 6 10 6 14h-26" fill="${beak}" /><rect x="42" y="28" width="48" height="26" rx="8" fill="#0b74ff" opacity="0.12" /></g></svg>`;
+    }
+
+    // control bindings
+    function jump(){
+      if(!running) { startGame(); return; }
+      if(duck.onGround){ duck.vy = jumpVel; duck.onGround=false; beep(1000,0.05); }
+    }
+
+    document.addEventListener('keydown', (e)=>{ if(e.code==='Space') { e.preventDefault(); jump(); } });
+    // touch
+    document.getElementById('gameArea').addEventListener('pointerdown', (e)=>{ e.preventDefault(); jump(); });
+
+    // buttons
+    document.getElementById('startBtn').addEventListener('click', ()=>{ if(running) { endGame(); } startGame(); });
+    document.getElementById('mutBtn').addEventListener('click', ()=>{ muted = !muted; document.getElementById('mutBtn').textContent = 'Âm thanh: ' + (muted? 'Tắt':'Bật'); });
+
+    // color changes
+    bodyPicker.addEventListener('input', ()=>{ document.documentElement.style.setProperty('--duck-body', bodyPicker.value); renderAllSkinPreviews(); updateDuckImage(); });
+    beakPicker.addEventListener('input', ()=>{ document.documentElement.style.setProperty('--duck-beak', beakPicker.value); renderAllSkinPreviews(); updateDuckImage(); });
+
+    // initial preview render & load image
+    renderAllSkinPreviews();
+    updateDuckImage();
+
+    // keyboard / game end restart logic
+    document.addEventListener('keydown', (e)=>{ if(e.code==='Enter' && !running) startGame(); });
+
+    // Draw one frame while idle to show static duck
+    (function idleFrame(){ render(); })();
+  </script>
+</body>
+</html>
